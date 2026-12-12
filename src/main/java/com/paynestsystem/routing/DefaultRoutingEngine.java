@@ -16,7 +16,10 @@ public class DefaultRoutingEngine implements RoutingEngine {
     private final List<RoutingRule> rules;
     private final List<PaymentProvider> providers;
 
-    public DefaultRoutingEngine(List<RoutingRule> rules, List<PaymentProvider> providers) {
+    public DefaultRoutingEngine(
+            List<RoutingRule> rules,
+            List<PaymentProvider> providers) {
+
         this.rules = new ArrayList<>(rules);
         this.rules.sort(Comparator.comparingInt(RoutingRule::priority));
         this.providers = new ArrayList<>(providers);
@@ -24,35 +27,50 @@ public class DefaultRoutingEngine implements RoutingEngine {
 
     @Override
     public RouteDecision route(Transaction transaction) {
-        BankSupportRule bankSupportRule = rules.stream()
-                .filter(BankSupportRule.class::isInstance)
-                .map(BankSupportRule.class::cast)
-                .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Bank support rule is missing"));
+
+        List<String> appliedRules = new ArrayList<>();
+        List<String> rejectedProviders = new ArrayList<>();
+
+        BankSupportRule bankSupportRule = findBankSupportRule();
 
         String bank = transaction.getBank();
+
         boolean bankSupported = providers.stream()
                 .anyMatch(provider -> bankSupportRule.supportsBank(provider.id(), bank));
+
+        appliedRules.add(
+                "BankSupportRule [priority=" + bankSupportRule.priority()
+                        + ", bank=" + bank
+                        + ", supported=" + bankSupported + "]");
 
         if (!bankSupported) {
             return new RouteDecision(
                     null,
                     "Unsupported bank: " + bank,
-                    List.of("BankSupportRule"),
+                    List.copyOf(appliedRules),
                     false);
         }
 
-        List<String> appliedRules = List.of("BankSupportRule", "AmountRoutingRule");
-        List<String> rejectedProviders = new ArrayList<>();
         String firstPreferredId = null;
 
         for (RoutingRule rule : rules) {
-            if (!(rule instanceof AmountRoutingRule amountRule)
-                    || !amountRule.matches(transaction)) {
+
+            if (!(rule instanceof AmountRoutingRule amountRule)) {
                 continue;
             }
 
             String providerId = amountRule.providerId();
+            boolean matched = amountRule.matches(transaction);
+
+            appliedRules.add(
+                    "AmountRoutingRule [provider=" + providerId
+                            + ", priority=" + amountRule.priority()
+                            + ", matched=" + matched + "]");
+
+            if (!matched) {
+                continue;
+            }
+
             if (firstPreferredId == null) {
                 firstPreferredId = providerId;
             }
@@ -60,58 +78,150 @@ public class DefaultRoutingEngine implements RoutingEngine {
             PaymentProvider provider = findProvider(providerId);
 
             if (provider == null) {
-                rejectedProviders.add("Provider " + providerId + " is not registered");
+                rejectedProviders.add(
+                        "Provider " + providerId + " is not registered");
+
             } else if (!bankSupportRule.supportsBank(providerId, bank)) {
-                rejectedProviders.add("Provider " + providerId + " does not support " + bank);
+                rejectedProviders.add(
+                        "Provider " + providerId + " does not support " + bank);
+
             } else if (!provider.isAvailable()) {
-                rejectedProviders.add("Provider " + providerId + " is unavailable");
+                rejectedProviders.add(
+                        "Provider " + providerId + " is unavailable");
+
             } else {
-                String reason = "Selected Provider " + providerId
-                        + " as the first eligible match for " + bank
-                        + " (amount-rule priority " + amountRule.priority() + "). "
-                        + "Lower priority numbers are tried first. "
-                        + "Equal priorities follow registration order.";
-
-                if (!rejectedProviders.isEmpty()) {
-                    reason = String.join(". ", rejectedProviders) + ". " + reason;
-                }
-
-                return new RouteDecision(provider, reason, appliedRules, false);
+                return createSuccessfulDecision(
+                        provider,
+                        bank,
+                        amountRule,
+                        rejectedProviders,
+                        appliedRules);
             }
         }
 
         if (firstPreferredId == null) {
             return new RouteDecision(
                     null,
-                    "No amount rule matched. No backup could be looked up.",
-                    appliedRules,
-                    true);
+                    "No amount rule matched. Fallback was not attempted "
+                            + "because no preferred provider was identified.",
+                    List.copyOf(appliedRules),
+                    false);
         }
 
-        FallbackRule fallbackRule = rules.stream()
+        return evaluateFallback(
+                firstPreferredId,
+                bank,
+                bankSupportRule,
+                rejectedProviders,
+                appliedRules);
+    }
+
+    private BankSupportRule findBankSupportRule() {
+        return rules.stream()
+                .filter(BankSupportRule.class::isInstance)
+                .map(BankSupportRule.class::cast)
+                .findFirst()
+                .orElseThrow(() -> new IllegalStateException(
+                        "Bank support rule is missing"));
+    }
+
+    private FallbackRule findFallbackRule() {
+        return rules.stream()
                 .filter(FallbackRule.class::isInstance)
                 .map(FallbackRule.class::cast)
                 .findFirst()
-                .orElseThrow(() -> new IllegalStateException("Fallback rule is missing"));
+                .orElseThrow(() -> new IllegalStateException(
+                        "Fallback rule is missing"));
+    }
 
-        List<String> fallbackRules = List.of("BankSupportRule", "AmountRoutingRule", "FallbackRule");
+    private RouteDecision createSuccessfulDecision(
+            PaymentProvider provider,
+            String bank,
+            AmountRoutingRule amountRule,
+            List<String> rejectedProviders,
+            List<String> appliedRules) {
+
+        String reason = "Selected Provider " + provider.id()
+                + " as the first eligible match for " + bank
+                + " (amount-rule priority " + amountRule.priority() + "). "
+                + "Lower priority numbers are tried first. "
+                + "Equal priorities follow registration order.";
+
+        if (!rejectedProviders.isEmpty()) {
+            reason = String.join(". ", rejectedProviders)
+                    + ". " + reason;
+        }
+
+        return new RouteDecision(
+                provider,
+                reason,
+                List.copyOf(appliedRules),
+                false);
+    }
+
+    private RouteDecision evaluateFallback(
+            String firstPreferredId,
+            String bank,
+            BankSupportRule bankSupportRule,
+            List<String> rejectedProviders,
+            List<String> appliedRules) {
+
+        FallbackRule fallbackRule = findFallbackRule();
+
         String fallbackReason = String.join(". ", rejectedProviders);
 
-        String backupId = fallbackRule.backupProviderId(firstPreferredId, transaction);
-        PaymentProvider backup = backupId == null ? null : findProvider(backupId);
+        String backupId = fallbackRule.configuredBackupProviderId(
+                firstPreferredId);
 
-        if (backup != null && backup.isAvailable()) {
+        appliedRules.add(
+                "FallbackRule [priority=" + fallbackRule.priority()
+                        + ", primary=" + firstPreferredId
+                        + ", backup=" + backupId + "]");
+
+        if (backupId == null) {
             return new RouteDecision(
-                    backup,
-                    fallbackReason + ". Using Provider " + backupId + " as fallback.",
-                    fallbackRules,
+                    null,
+                    fallbackReason
+                            + ". No backup provider is configured for Provider "
+                            + firstPreferredId + ".",
+                    List.copyOf(appliedRules),
+                    true);
+        }
+
+        PaymentProvider backup = findProvider(backupId);
+
+        if (backup == null) {
+            return new RouteDecision(
+                    null,
+                    fallbackReason + ". Backup Provider "
+                            + backupId + " is not registered.",
+                    List.copyOf(appliedRules),
+                    true);
+        }
+
+        if (!bankSupportRule.supportsBank(backupId, bank)) {
+            return new RouteDecision(
+                    null,
+                    fallbackReason + ". Backup Provider "
+                            + backupId + " does not support " + bank + ".",
+                    List.copyOf(appliedRules),
+                    true);
+        }
+
+        if (!backup.isAvailable()) {
+            return new RouteDecision(
+                    null,
+                    fallbackReason + ". Backup Provider "
+                            + backupId + " is unavailable.",
+                    List.copyOf(appliedRules),
                     true);
         }
 
         return new RouteDecision(
-                null,
-                fallbackReason + ". No eligible fallback provider for " + bank,
-                fallbackRules,
+                backup,
+                fallbackReason + ". Using Provider "
+                        + backupId + " as fallback.",
+                List.copyOf(appliedRules),
                 true);
     }
 
@@ -121,6 +231,7 @@ public class DefaultRoutingEngine implements RoutingEngine {
                 return provider;
             }
         }
+
         return null;
     }
 }

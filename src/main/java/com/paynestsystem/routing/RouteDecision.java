@@ -1,7 +1,5 @@
 package com.paynestsystem.routing;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import com.paynestsystem.providers.PaymentProvider;
@@ -18,11 +16,12 @@ public class RouteDecision {
             String reason,
             List<String> appliedRules,
             boolean fallbackUsed) {
+
         this.selectedProvider = selectedProvider;
         this.reason = reason;
         this.appliedRules = appliedRules != null
-                ? new ArrayList<>(appliedRules)
-                : new ArrayList<>();
+                ? List.copyOf(appliedRules)
+                : List.of();
         this.fallbackUsed = fallbackUsed;
     }
 
@@ -35,7 +34,7 @@ public class RouteDecision {
     }
 
     public List<String> getAppliedRules() {
-        return Collections.unmodifiableList(appliedRules);
+        return appliedRules;
     }
 
     public boolean isFallbackUsed() {
@@ -44,7 +43,9 @@ public class RouteDecision {
 
     @Override
     public String toString() {
-        String providerId = selectedProvider == null ? "None" : selectedProvider.id();
+        String providerId = selectedProvider == null
+                ? "None"
+                : selectedProvider.id();
 
         return "Selected provider: " + providerId
                 + " | Reason: " + reason

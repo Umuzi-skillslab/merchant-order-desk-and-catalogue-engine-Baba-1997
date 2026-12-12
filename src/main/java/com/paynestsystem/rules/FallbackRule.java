@@ -1,6 +1,7 @@
 package com.paynestsystem.rules;
 
 import java.util.Map;
+
 import com.paynestsystem.domain.Transaction;
 
 public class FallbackRule extends AbstractRoutingRule {
@@ -12,6 +13,7 @@ public class FallbackRule extends AbstractRoutingRule {
             int priority,
             BankSupportRule bankSupportRule,
             Map<String, String> backupProviderByPreferredId) {
+
         super(priority);
         this.bankSupportRule = bankSupportRule;
         this.backupProviderByPreferredId = Map.copyOf(backupProviderByPreferredId);
@@ -23,13 +25,24 @@ public class FallbackRule extends AbstractRoutingRule {
                 .anyMatch(preferredId -> backupProviderId(preferredId, transaction) != null);
     }
 
-    public String backupProviderId(String preferredProviderId, Transaction transaction) {
-        String backupId = backupProviderByPreferredId.get(preferredProviderId);
-
-        if (backupId == null || !bankSupportRule.supportsBank(backupId, transaction.getBank())) {
-            return null;
-        }
-        return backupId;
+    public String configuredBackupProviderId(String preferredProviderId) {
+        return backupProviderByPreferredId.get(preferredProviderId);
     }
 
+    public String backupProviderId(
+            String preferredProviderId,
+            Transaction transaction) {
+
+        String backupId = configuredBackupProviderId(preferredProviderId);
+
+        if (backupId == null) {
+            return null;
+        }
+
+        if (!bankSupportRule.supportsBank(backupId, transaction.getBank())) {
+            return null;
+        }
+
+        return backupId;
+    }
 }

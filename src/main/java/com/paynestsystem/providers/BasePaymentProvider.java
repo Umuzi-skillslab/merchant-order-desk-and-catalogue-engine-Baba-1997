@@ -21,6 +21,10 @@ public abstract class BasePaymentProvider implements PaymentProvider {
 
     @Override
     public boolean process(Transaction transaction) {
+        if (transaction == null) {
+            throw new IllegalArgumentException("Transaction cannot be null");
+        }
+
         return isAvailable();
     }
 }

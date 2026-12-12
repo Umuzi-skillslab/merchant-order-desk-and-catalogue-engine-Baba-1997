@@ -9,9 +9,12 @@ public class BankSupportRule extends AbstractRoutingRule {
 
     private final Map<String, Set<String>> supportedBanksByProvider;
 
-    public BankSupportRule(int priority, Map<String, Set<String>> supportedBanksByProvider) {
+    public BankSupportRule(
+            int priority,
+            Map<String, Set<String>> supportedBanksByProvider) {
+
         super(priority);
-        this.supportedBanksByProvider = supportedBanksByProvider;
+        this.supportedBanksByProvider = Map.copyOf(supportedBanksByProvider);
     }
 
     @Override
@@ -21,6 +24,8 @@ public class BankSupportRule extends AbstractRoutingRule {
     }
 
     public boolean supportsBank(String providerId, String bank) {
-        return supportedBanksByProvider.getOrDefault(providerId, Set.of()).contains(bank);
+        return supportedBanksByProvider
+                .getOrDefault(providerId, Set.of())
+                .contains(bank);
     }
 }

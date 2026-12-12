@@ -1,9 +1,11 @@
 package com.paynestsystem.risk;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 
@@ -34,8 +36,36 @@ class BasicRiskEvaluatorTest {
         assertEquals(RiskLevel.HIGH, evaluateAmount("10000.00"));
     }
 
+    @Test
+    void rejectsMediumThresholdHigherThanHighThreshold() {
+        RoutingConfig config = new RoutingConfig();
+
+        config.setThresholds(Map.of(
+                "mediumRiskMinimumAmount", new BigDecimal("15000.00"),
+                "highRiskMinimumAmount", new BigDecimal("10000.00")));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new BasicRiskEvaluator(config));
+    }
+
+    @Test
+    void rejectsEqualRiskThresholds() {
+        RoutingConfig config = new RoutingConfig();
+
+        config.setThresholds(Map.of(
+                "mediumRiskMinimumAmount", new BigDecimal("10000.00"),
+                "highRiskMinimumAmount", new BigDecimal("10000.00")));
+
+        assertThrows(IllegalArgumentException.class,
+                () -> new BasicRiskEvaluator(config));
+    }
+
     private RiskLevel evaluateAmount(String amount) {
-        Transaction transaction = new Transaction(new BigDecimal(amount), "Capitec", Instant.EPOCH);
+        Transaction transaction = new Transaction(
+                new BigDecimal(amount),
+                "Capitec",
+                Instant.EPOCH);
+
         return evaluator.evaluate(transaction);
     }
 }

@@ -2,22 +2,20 @@
 
 ## About
 
-This Java application was built for the PayNest Merchant Order Desk (Capstone 1) and extended with unified checkout for Card, EFT, and Wallet payments (Capstone 3).
+I built this Java application as part of my Java capstone projects.
 
-Capstone 4 adds payment provider routing, fallback, and transaction risk classification.
+In Capstone 1, I created a merchant order system that allows merchants to create customers, add products to orders and calculate order totals.
 
-The application allows a merchant to do the following.
+In Capstone 3, I extended the application by adding Card, EFT and Wallet payments.
 
-- Create customers, products, and orders.
-- Add products to orders and calculate order totals.
-- Display order summaries.
-- Validate customer, product, order, and payment information.
-- Check out an order using Card, EFT, or Wallet.
+In Capstone 4, I added a payment routing engine that selects a payment provider based on the transaction amount, bank support and provider availability. I also added fallback functionality and transaction risk classification.
 
-## Technologies
+All payments are simulated.
+
+## Technologies Used
 
 - Java 21
-- Maven with Surefire 3.5.4
+- Maven
 - JUnit 5
 - VS Code
 
@@ -43,108 +41,378 @@ src
     └── routing
 ```
 
-### Main Classes
+## Capstone 1 - Merchant Order Desk
 
-- `Customer` stores customer information.
-- `Product` stores product information and price.
-- `OrderItem` associates a product with a quantity and calculates the line total.
-- `Order` manages order items, calculates the order total, and handles checkout.
-- `OrderService` creates orders.
-- `OrderSummaryPrinter` formats the order summary.
-- `PayNestApplication` runs the checkout demo.
+The application allows a merchant to do the following.
 
-### Payment Classes
+- Create customers and products.
+- Create orders.
+- Add products to an order.
+- Calculate order totals.
+- Display order summaries.
+- Validate customer and product information.
 
-- `PaymentMethod` defines `boolean processPayment(double amount)` and `String getPaymentType()`.
-- `CardPayment` validates card details and simulates a card payment.
-- `EftPayment` simulates an EFT payment.
-- `WalletPayment` checks the available balance and deducts the charge when funds are sufficient.
-- `PaymentProcessor` calls the selected payment method, prints the result, and returns whether the payment succeeded.
+I used `BigDecimal` to calculate monetary values because it allows me to work with precise decimal amounts.
 
-## Payment Design
+## Capstone 3 - Unified Checkout and Payment
 
-`Order.checkout(PaymentMethod)` calculates the order total as a `BigDecimal`. It converts the total to a `double` because the payment interface requires one. Before calling `PaymentProcessor`, checkout checks that converting the `double` back with `BigDecimal.valueOf(amount)` gives the same numeric value as the original total.
+I added three payment methods.
 
-The processor calls the selected implementation through the `PaymentMethod` interface. This keeps checkout logic in one place while each payment class handles its own rules. Adding a payment method, such as `BuyNowPayLaterPayment`, requires implementing the interface and selecting that implementation in the application.
+- Card Payment
+- EFT Payment
+- Wallet Payment
 
-## Payment Validation
+Each payment method implements the `PaymentMethod` interface.
 
-- Checkout requires a payment method and a finite amount greater than zero.
-- If converting the order total to `double` and back changes its numeric value, checkout throws an `IllegalArgumentException` before calling the payment method.
-- Card payment requires exactly 16 digits after removing spaces, an expiry of the current month or later, and a three-digit CVV.
-- The `WalletPayment` constructor accepts a starting balance of zero or more and throws an `IllegalArgumentException` for a `null` or negative starting balance.
-- Wallet payment stores the balance as a `BigDecimal` and converts the charge using `BigDecimal.valueOf(amount)`. If the charge exceeds the balance, checkout returns `false` and the wallet retains its full balance. If funds are sufficient, the wallet deducts the charge.
-- Payments are simulated. Use dummy card details for testing and demonstration.
+This allows the application to use different payment methods through the same checkout process.
 
-## Capstone 4 - Smart Routing and Transaction Risk
+### Payment Validation
 
-Capstone 4 adds a routing demo that selects a simulated payment provider and classifies each transaction by risk. Transaction amounts and thresholds use `BigDecimal`.
+- The payment amount must be greater than zero and finite.
+- Card numbers must contain 16 digits after removing spaces.
+- The card must not be expired.
+- The CVV must contain three digits.
+- The wallet balance cannot be negative.
+- A wallet payment is declined if there are insufficient funds.
 
-### Routing Decisions
+The order total is calculated using `BigDecimal` and converted to `double` when calling the payment interface. The checkout process checks that the conversion does not change the monetary value.
 
-The bank support and availability settings are for the simulation.
+## Capstone 4 - Smart Rails Selection and Transaction Risk
 
-| Provider   | Supported banks     | Preferred amount in the demo | Amount-rule priority |
-| ---------- | ------------------- | ---------------------------- | -------------------: |
-| RandRoute  | Capitec and Nedbank | Below R1,000.00              |                    1 |
-| ClearRoute | Capitec             | R1,000.00 and above          |                    2 |
+The purpose of this capstone is to select a suitable payment provider for each transaction and explain why that provider was selected.
 
-1. Check whether any registered provider supports the transaction’s bank. If none does, return no provider, name the unsupported bank in the reason, and set `fallbackUsed` to `false`.
-2. Evaluate amount rules from the lowest priority number to the highest. Rules with equal priority retain their registration order. Select the provider from the first matching rule whose provider supports the bank and is available.
-3. If amount rules match but none of their providers qualifies, check the configured backup for the first matching rule. RandRoute and ClearRoute are each other’s backups in the demo. The decision records why fallback was attempted and whether an eligible backup was found.
+Each transaction contains the following information.
 
-### Risk Levels
+- Transaction amount
+- Bank name
+- Transaction timestamp
 
-| Transaction amount            | Risk level |
-| ----------------------------- | ---------- |
-| Below R5,000.00               | `LOW`      |
-| R5,000.00 to below R10,000.00 | `MEDIUM`   |
-| R10,000.00 and above          | `HIGH`     |
+I used `BigDecimal` for transaction amounts and `Instant` for timestamps.
 
-The risk evaluator uses the transaction amount. The routing demo prints the risk level and routing decision for each sample transaction.
+## Routing Configuration
 
-### Example Decision Traces
+I created a `RoutingConfig` class to manage the routing settings in one place.
 
-| Transaction                                        | Selected provider | Reason                                                                    | Applied rules                                          | Fallback used |
-| -------------------------------------------------- | ----------------- | ------------------------------------------------------------------------- | ------------------------------------------------------ | ------------- |
-| R1,000.00 from FNB                                 | None              | Unsupported bank: FNB                                                     | `BankSupportRule`                                      | `false`       |
-| R1,000.00 from Capitec with ClearRoute unavailable | RandRoute         | Provider ClearRoute is unavailable. Using Provider RandRoute as fallback. | `BankSupportRule`, `AmountRoutingRule`, `FallbackRule` | `true`        |
+These settings include the following.
 
-## Run the Project
+- Transaction amount thresholds
+- Risk thresholds
+- Supported banks
+- Backup providers
+- Rule priorities
 
-Run either demo from the project root.
+This makes it easier to update the business rules without changing the routing engine.
 
-### Checkout Demo
+## Payment Providers
+
+The application uses two simulated payment providers.
+
+| Provider   | Supported Banks     | Preferred Amount | Backup Provider |
+| ---------- | ------------------- | ---------------- | --------------- |
+| RandRoute  | Capitec and Nedbank | Below R1,000     | ClearRoute      |
+| ClearRoute | Capitec             | R1,000 and above | RandRoute       |
+
+For example, a Capitec transaction of R999.99 qualifies for RandRoute, while a transaction of R1,000 qualifies for ClearRoute.
+
+The provider must also support the bank and be available.
+
+## Routing Rules
+
+I implemented three types of routing rules.
+
+### AmountRoutingRule
+
+Checks whether the transaction amount falls within the configured minimum and maximum amounts.
+
+The minimum amount is included, while the maximum amount is excluded.
+
+### BankSupportRule
+
+Checks whether a payment provider supports the transaction's bank.
+
+For example, RandRoute supports both Capitec and Nedbank, while ClearRoute only supports Capitec.
+
+### FallbackRule
+
+Retrieves the configured backup provider when the preferred provider cannot be selected.
+
+## Rule Priorities
+
+The rule priorities are stored in `RoutingConfig`.
+
+| Rule                   | Priority |
+| ---------------------- | -------: |
+| RandRoute Amount Rule  |        1 |
+| ClearRoute Amount Rule |        2 |
+| Bank Support Rule      |       20 |
+| Fallback Rule          |       30 |
+
+The engine first checks whether the bank is supported.
+
+It then evaluates the amount rules, starting with the lowest priority number.
+
+If two amount rules have the same priority, the rule that was added first is evaluated first.
+
+Fallback is checked after the engine has evaluated the matching primary providers.
+
+## How the Routing Engine Works
+
+1. Check whether the bank is supported.
+2. Check which amount rules match the transaction.
+3. Check whether the matching provider is registered.
+4. Check whether the provider supports the bank.
+5. Check whether the provider is available.
+6. Select the first eligible provider.
+7. If matching providers cannot be selected, check the configured backup provider.
+8. Return the routing decision.
+
+If multiple amount rules match, the engine selects the first eligible provider based on priority and registration order.
+
+## Fallback Behaviour
+
+Fallback happens when an amount rule matches but none of the matching primary providers can be selected.
+
+For example, if a Capitec client makes a payment of R1,000 and ClearRoute is unavailable, the engine checks whether RandRoute can be used as a backup.
+
+The `fallbackUsed` flag records whether the engine attempted to find a backup provider.
+
+| Scenario                                   | Fallback Used |
+| ------------------------------------------ | ------------- |
+| Primary provider selected successfully     | false         |
+| Unsupported bank                           | false         |
+| No amount rule matches                     | false         |
+| Backup provider selected successfully      | true          |
+| Backup provider unavailable                | true          |
+| Backup provider not registered             | true          |
+| Backup provider does not support the bank  | true          |
+| Backup lookup finds no configured provider | true          |
+
+A fallback attempt can be unsuccessful and still return `true` because the engine attempted to find a backup.
+
+## Unsupported Banks
+
+If none of the registered providers supports the bank, the engine returns no selected provider and explains why the transaction could not be routed.
+
+For example, neither RandRoute nor ClearRoute supports FNB.
+
+The engine does not attempt fallback in this situation.
+
+## When No Amount Rule Matches
+
+If no amount rule matches, the engine cannot identify a preferred provider to use when looking for a backup.
+
+The engine returns the following.
+
+- No selected provider.
+- `fallbackUsed` set to `false`.
+- A reason explaining why no amount rule matched.
+- A list of the rules that were evaluated.
+
+I created a unit test with a gap between two amount rules to test this scenario.
+
+| Provider   | Test Amount Range |
+| ---------- | ----------------- |
+| RandRoute  | Below R1,000      |
+| ClearRoute | R2,000 and above  |
+
+A transaction of R1,500 does not match either rule.
+
+The expected reason is shown below.
+
+```text
+No amount rule matched. Fallback was not attempted because no preferred provider was identified.
+```
+
+This gap was created for testing purposes only.
+
+## Risk Classification
+
+I used the transaction amount to determine the risk level.
+
+The risk thresholds are stored in `RoutingConfig`.
+
+| Transaction Amount      | Risk Level |
+| ----------------------- | ---------- |
+| Below R5,000            | LOW        |
+| R5,000 to below R10,000 | MEDIUM     |
+| R10,000 and above       | HIGH       |
+
+### Risk Boundary Examples
+
+| Amount     | Risk Level |
+| ---------- | ---------- |
+| R4,999.99  | LOW        |
+| R5,000.00  | MEDIUM     |
+| R9,999.99  | MEDIUM     |
+| R10,000.00 | HIGH       |
+
+## Decision Logging
+
+I used `RouteDecision` and `DecisionLogger` to record and display the routing decisions.
+
+Each routing decision includes the following information.
+
+- Selected provider
+- Reason for the decision
+- Rules that were evaluated
+- Whether fallback was attempted
+
+The engine records each amount rule as it is evaluated, including whether the rule matched.
+
+It also records why a provider was rejected.
+
+This makes it easier to understand how the engine reached its decision.
+
+## Routing Demonstration
+
+I created four scenarios in `RoutingDemo` to demonstrate how the routing engine works.
+
+I made ClearRoute unavailable to simulate a provider outage.
+
+| Scenario                       |  Amount | Selected Provider | Risk | Fallback Used |
+| ------------------------------ | ------: | ----------------- | ---- | ------------- |
+| Low amount from Capitec        | R999.99 | RandRoute         | LOW  | false         |
+| Unsupported bank (FNB)         |  R1,000 | None              | LOW  | false         |
+| ClearRoute outage              |  R1,000 | RandRoute         | LOW  | true          |
+| High-risk payment from Nedbank | R10,000 | RandRoute         | HIGH | true          |
+
+### Example 1 - Unsupported Bank
+
+A client makes a payment of R1,000 using FNB.
+
+Neither provider supports FNB, so the engine returns no provider.
+
+```text
+Risk level: LOW
+
+Selected provider: None
+
+Reason: Unsupported bank: FNB
+
+Applied rules:
+BankSupportRule [priority=20, bank=FNB, supported=false]
+
+Fallback used: false
+```
+
+### Example 2 - ClearRoute Outage
+
+A Capitec client makes a payment of R1,000.
+
+The amount qualifies for ClearRoute, but ClearRoute is unavailable. The engine selects RandRoute as the backup provider.
+
+```text
+Risk level: LOW
+
+Selected provider: RandRoute
+
+Reason:
+Provider ClearRoute is unavailable.
+Using Provider RandRoute as fallback.
+
+Applied rules:
+BankSupportRule [priority=20, bank=Capitec, supported=true]
+AmountRoutingRule [provider=RandRoute, priority=1, matched=false]
+AmountRoutingRule [provider=ClearRoute, priority=2, matched=true]
+FallbackRule [priority=30, primary=ClearRoute, backup=RandRoute]
+
+Fallback used: true
+```
+
+## How to Run the Project
+
+Make sure Java 21 and Maven are installed.
+
+Open the terminal in the project folder containing the `pom.xml` file.
+
+### Compile the Project
+
+```powershell
+mvn clean compile
+```
+
+### Run the Checkout Demo
 
 ```powershell
 mvn clean compile exec:java "-Dexec.mainClass=com.paynestsystem.app.PayNestApplication"
 ```
 
-The demo prints the summary for Order 101, pays the R12,700.00 total from a wallet with a R13,000.00 starting balance, and prints `Order 101 completed.` after payment succeeds.
+The checkout demo displays the order summary and processes a wallet payment of R12,700 from a starting balance of R13,000.
 
-### Routing Demo
+### Run the Routing Demo
 
 ```powershell
 mvn compile
 java -cp target/classes com.paynestsystem.routing.RoutingDemo
 ```
 
-The demo shows a low-amount Capitec payment, an FNB payment that neither simulated provider supports, fallback during a ClearRoute outage, and a high-risk Nedbank payment. For each scenario, the demo prints the risk level, selected provider, reason, applied rules, and fallback status.
+## Testing
 
-## Run the Tests
+I used JUnit 5 to test the application.
+
+### Run All Tests
 
 ```powershell
-mvn test
+mvn clean test
 ```
 
-The tests cover successful checkout with Card, EFT, and Wallet, verify that checkout passes the calculated total to the payment method, and check payment failures and invalid inputs. The wallet decline test confirms that a R500 wallet refuses a R600 order and retains its R500 balance. The precision boundary test verifies that checkout accepts R9,007,199,254,740,992 and rejects the total after adding R1, before calling the payment method.
+### Run Routing Tests Only
 
-Nine routing tests cover provider selection, unsupported banks, fallback, rule priority, equal-priority ties, and the R20,000.00 boundary between ClearRoute and the test-only SummitRoute provider. The fallback tests include a case where both providers are unavailable.
+```powershell
+mvn test "-Dtest=DefaultRoutingEngineTest"
+```
 
-Four risk tests check the amounts one cent below and exactly at the R5,000.00 and R10,000.00 thresholds.
+### Run Risk Tests Only
+
+```powershell
+mvn test "-Dtest=BasicRiskEvaluatorTest"
+```
+
+### What I Tested
+
+I tested the following scenarios.
+
+- Customer and product validation.
+- Order calculations.
+- Successful and unsuccessful payments.
+- Insufficient wallet funds.
+- Transaction amount boundaries.
+- Risk classification boundaries.
+- Unsupported banks.
+- Unavailable providers.
+- Backup provider selection.
+- Missing backup configurations.
+- Unregistered backup providers.
+- Rule priorities.
+- Rules with equal priorities.
+- Transactions where no amount rule matches.
+- Routing using the actual RandRoute and ClearRoute provider classes.
+
+I also tested a third provider called SummitRoute to check how the engine handles an additional amount range at R20,000.
+
+For the test where no amount rule matches, I checked the selected provider, fallback flag, decision reason and applied rules together.
+
+### Test Results
+
+I ran `mvn clean test` on 12 December 2026. All 66 tests passed.
+
+I also tested invalid transaction amounts, missing timestamps, empty bank names and incorrectly configured risk thresholds.
+
+| Test Class               | Tests Passed |
+| ------------------------ | -----------: |
+| CustomerTest             |            7 |
+| OrderItemTest            |            5 |
+| OrderTest                |            7 |
+| ProductTest              |            8 |
+| TransactionTest          |            9 |
+| PaymentMethodTest        |           10 |
+| BasicRiskEvaluatorTest   |            6 |
+| DefaultRoutingEngineTest |           14 |
+| **Total**                |       **66** |
 
 ```text
-Tests run: 50, Failures: 0, Errors: 0, Skipped: 0
+Tests run: 66, Failures: 0, Errors: 0, Skipped: 0
+
 BUILD SUCCESS
 ```
 

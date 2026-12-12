@@ -1,12 +1,8 @@
 package com.paynestsystem.domain;
 
-import java.time.Instant;
 import java.math.BigDecimal;
+import java.time.Instant;
 
-/**
- * Represents a payment transaction for routing and risk evaluation (Capstone
- * 3).
- */
 public class Transaction {
 
     private final BigDecimal amount;
@@ -14,6 +10,22 @@ public class Transaction {
     private final Instant timestamp;
 
     public Transaction(BigDecimal amount, String bank, Instant timestamp) {
+
+        if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException(
+                    "Transaction amount must be greater than zero");
+        }
+
+        if (bank == null || bank.isBlank()) {
+            throw new IllegalArgumentException(
+                    "Bank name cannot be null or blank");
+        }
+
+        if (timestamp == null) {
+            throw new IllegalArgumentException(
+                    "Transaction timestamp cannot be null");
+        }
+
         this.amount = amount;
         this.bank = bank;
         this.timestamp = timestamp;
